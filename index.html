@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>남는 시간 관리</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Pretendard 웹폰트 -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'Roboto', 'sans-serif'],
+                    },
+                    colors: {
+                        paper: '#F7F7F5',
+                        ink: '#191918',
+                        subtle: '#6E6E6A',
+                        line: '#E6E6E2',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #F7F7F5;
+            color: #191918;
+            -webkit-tap-highlight-color: transparent;
+            word-break: keep-all;
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        @keyframes bannerDrop {
+            0% { opacity: 0; transform: translateY(-20px) scale(0.98); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-banner {
+            animation: bannerDrop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+        }
+        /* 모바일에서 숫자 입력 스핀 버튼 제거 */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center">
+
+    <!-- 즉시 완료 알림 배너 영역 (시간 도달 시 상단에 크게 표시) -->
+    <div id="alarmBannerContainer" class="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-full max-w-[680px] px-3 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 메인 1단 컨테이너 (모바일 꽉 찬 화면 / PC 최대 720px) -->
+    <div class="w-full max-w-[720px] min-h-screen flex flex-col px-4 sm:px-6 py-5 sm:py-8">
+
+        <!-- 1. 담백한 상단 헤더 -->
+        <header class="flex items-center justify-between pb-4 border-b border-line">
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight text-ink">남는 시간 관리</h1>
+                    <span id="todayDateText" class="text-xs font-medium text-subtle bg-white px-2 py-0.5 rounded-md border border-line"></span>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <button type="button" onclick="runQuick3SecTest()"
+                    class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-neutral-100 active:bg-neutral-200 border border-line text-xs font-medium text-subtle hover:text-ink transition">
+                    3초 완료 테스트
+                </button>
+                <button type="button" id="btnTestSound" onclick="togglePreviewAlarm()"
+                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-neutral-100 active:bg-neutral-200 border border-line text-xs font-medium text-ink transition flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 text-subtle" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                    </svg>
+                    <span id="btnTestSoundLabel">알람 미리듣기</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 2. 상단 스티키 스톱워치 영역 (모바일 스크롤 시에도 보기 편한 컴팩트 비율) -->
+        <section class="sticky top-0 z-20 bg-paper/95 backdrop-blur-sm py-3.5 sm:py-4 border-b border-line">
+            <div class="bg-white rounded-2xl border border-line px-4 py-3.5 sm:px-6 sm:py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                <div class="flex items-center justify-between gap-3">
+                    <!-- 스톱워치 경과 시간 -->
+                    <div>
+                        <div class="flex items-center gap-1.5 mb-0.5">
+                            <span id="statusDot" class="w-2 h-2 rounded-full bg-neutral-300"></span>
+                            <span id="statusLabel" class="text-xs font-medium text-subtle">대기 중</span>
+                        </div>
+                        <div id="stopwatchDisplay" class="text-3xl sm:text-5xl font-bold tracking-tight text-ink tabular-nums">
+                            00:00
+                        </div>
+                    </div>
+
+                    <!-- 제어 버튼 (모바일 터치 영역 최적화) -->
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="btnStart" onclick="startStopwatch()"
+                            class="h-11 sm:h-12 px-4 sm:px-6 rounded-xl bg-ink hover:bg-neutral-800 active:scale-[0.98] text-white text-sm sm:text-base font-semibold transition flex items-center justify-center">
+                            <span id="btnStartText">타이머 시작</span>
+                        </button>
+
+                        <button type="button" id="btnPause" onclick="pauseStopwatch()"
+                            class="hidden h-11 sm:h-12 px-4 sm:px-6 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-[0.98] text-white text-sm sm:text-base font-semibold transition flex items-center justify-center">
+                            일시정지
+                        </button>
+
+                        <button type="button" onclick="confirmResetStopwatch()"
+                            class="h-11 sm:h-12 px-3.5 sm:px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] text-ink text-sm font-medium transition">
+                            정지
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. 학생 추가 입력 폼 -->
+        <section class="mt-4 sm:mt-5">
+            <form onsubmit="handleAddStudent(event)" class="flex gap-2">
+                <input type="text" id="studentNameInput" placeholder="학생 이름 입력" maxlength="12" required
+                    class="flex-1 min-w-0 h-11 sm:h-12 px-3.5 sm:px-4 rounded-xl bg-white border border-line focus:border-ink outline-none text-sm sm:text-base placeholder:text-neutral-400 transition">
+                <button type="submit"
+                    class="h-11 sm:h-12 px-4 sm:px-5 rounded-xl bg-white hover:bg-neutral-100 active:bg-neutral-200 border border-line text-ink text-sm sm:text-base font-semibold shrink-0 transition">
+                    추가
+                </button>
+            </form>
+        </section>
+
+        <!-- 4. 학생 리스트 영역 -->
+        <section class="mt-5 flex-1">
+            <div class="flex items-center justify-between mb-2.5 px-0.5">
+                <span class="text-xs sm:text-sm font-semibold text-subtle">
+                    학생 목록 <span id="studentCountSummary" class="font-normal text-neutral-400 ml-1"></span>
+                </span>
+                <button type="button" id="btnClearDone" onclick="clearCompletedStudents()"
+                    class="hidden text-xs font-medium text-subtle hover:text-ink underline underline-offset-2">
+                    완료된 학생 지우기
+                </button>
+            </div>
+
+            <!-- 빈 목록 안내 -->
+            <div id="emptyState" class="bg-white rounded-2xl border border-line py-12 px-4 text-center">
+                <p class="text-sm font-medium text-subtle">등록된 학생이 없습니다.</p>
+                <p class="text-xs text-neutral-400 mt-1">위 입력창에 이름을 적고 추가 버튼을 눌러주세요.</p>
+            </div>
+
+            <!-- 학생 행 리스트 -->
+            <div id="studentList" class="bg-white rounded-2xl border border-line divide-y divide-line overflow-visible hidden"></div>
+        </section>
+
+        <!-- 5. 하단 안내 및 수동 일과 마감 영역 -->
+        <footer class="mt-8 pt-4 border-t border-line flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-subtle">
+            <p>미완료된 남는 시간은 날짜가 바뀌면 자동으로 2배가 됩니다.</p>
+        </footer>
+    </div>
+
+    <!-- ========================================================================
+         모달 1: 상세 시간 설정 모달
+         ======================================================================== -->
+    <div id="detailModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4">
+        <div class="bg-white w-full sm:max-w-[400px] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 shadow-xl border border-line">
+            <div class="flex items-center justify-between pb-3 border-b border-line">
+                <div>
+                    <h3 class="text-base sm:text-lg font-bold text-ink"><span id="detailStudentName">학생</span> 상세 설정</h3>
+                    <p class="text-xs text-subtle mt-0.5">현재 남은 시간: <strong id="detailCurrentTime" class="text-ink font-semibold">0분</strong></p>
+                </div>
+                <button type="button" onclick="closeDetailModal()" class="w-8 h-8 rounded-lg hover:bg-neutral-100 flex items-center justify-center text-subtle">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="mt-4 space-y-4">
+                <div>
+                    <label for="detailMinutesInput" class="block text-xs font-semibold text-subtle mb-1.5">분(minute) 직접 입력</label>
+                    <div class="flex items-center gap-2">
+                        <input type="number" id="detailMinutesInput" inputmode="numeric" min="0" max="999" value="2"
+                            class="flex-1 h-12 px-4 rounded-xl bg-paper border border-line focus:border-ink outline-none text-lg font-bold text-center tabular-nums">
+                        <span class="text-sm font-semibold text-ink">분</span>
+                    </div>
+                    <!-- 자주 쓰는 분 단위 빠른 선택 -->
+                    <div class="grid grid-cols-5 gap-1.5 mt-2">
+                        <button type="button" onclick="setDetailInput(2)" class="py-2 rounded-lg bg-paper hover:bg-neutral-200 text-xs font-semibold text-ink">2분</button>
+                        <button type="button" onclick="setDetailInput(3)" class="py-2 rounded-lg bg-paper hover:bg-neutral-200 text-xs font-semibold text-ink">3분</button>
+                        <button type="button" onclick="setDetailInput(7)" class="py-2 rounded-lg bg-paper hover:bg-neutral-200 text-xs font-semibold text-ink">7분</button>
+                        <button type="button" onclick="setDetailInput(15)" class="py-2 rounded-lg bg-paper hover:bg-neutral-200 text-xs font-semibold text-ink">15분</button>
+                        <button type="button" onclick="setDetailInput(20)" class="py-2 rounded-lg bg-paper hover:bg-neutral-200 text-xs font-semibold text-ink">20분</button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <button type="button" onclick="applyDetailTime('add')"
+                        class="h-11 rounded-xl bg-ink hover:bg-neutral-800 text-white text-sm font-semibold transition">
+                        현재 시간에 더하기
+                    </button>
+                    <button type="button" onclick="applyDetailTime('set')"
+                        class="h-11 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-ink text-sm font-semibold transition">
+                        이 시간으로 변경
+                    </button>
+                </div>
+
+                <div class="pt-2 border-t border-line flex items-center justify-between">
+                    <button type="button" onclick="resetStudentFromModal()" class="text-xs font-medium text-subtle hover:text-ink py-1">
+                        시간 초기화 (0분)
+                    </button>
+                    <button type="button" onclick="deleteStudentFromModal()" class="text-xs font-medium text-red-600 hover:text-red-700 py-1">
+                        학생 삭제
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         모달 2: 오늘 마감 (2배 이월) 확인 모달
+         ======================================================================== -->
+    <div id="endDayModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4">
+        <div class="bg-white w-full sm:max-w-[400px] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 shadow-xl border border-line">
+            <h3 class="text-base sm:text-lg font-bold text-ink">오늘 일과를 마감할까요?</h3>
+            <p class="text-xs sm:text-sm text-subtle mt-1.5 leading-relaxed">
+                스톱워치가 정지되며, 아직 시간이 남아있는 학생의 남는 시간이 <strong class="text-red-600 font-semibold">2배로 이월</strong>됩니다.
+            </p>
+            <div id="endDayListPreview" class="mt-3.5 p-3 rounded-xl bg-paper border border-line text-xs space-y-1.5 max-h-40 overflow-y-auto"></div>
+            <div class="grid grid-cols-2 gap-2 mt-5">
+                <button type="button" onclick="closeEndDayModal()" class="h-11 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-ink text-sm font-semibold">
+                    취소
+                </button>
+                <button type="button" onclick="executeRollover(true)" class="h-11 rounded-xl bg-ink hover:bg-neutral-800 text-white text-sm font-semibold">
+                    2배 이월 적용
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         모달 3: 일반 확인 모달
+         ======================================================================== -->
+    <div id="confirmModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4">
+        <div class="bg-white w-full sm:max-w-[360px] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 shadow-xl border border-line">
+            <h3 id="confirmTitle" class="text-base font-bold text-ink">확인</h3>
+            <p id="confirmMessage" class="text-xs sm:text-sm text-subtle mt-1.5 leading-relaxed"></p>
+            <div class="grid grid-cols-2 gap-2 mt-5">
+                <button type="button" onclick="closeConfirmModal()" class="h-11 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-ink text-sm font-semibold">
+                    취소
+                </button>
+                <button type="button" id="confirmOkBtn" class="h-11 rounded-xl bg-ink hover:bg-neutral-800 text-white text-sm font-semibold">
+                    확인
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 남는 시간 관리 웹앱 로직
+         * ============================================================================
+         */
+        const STORAGE_KEY = 'teacher_remaining_time_app_v2';
+
+        let state = {
+            lastDate: getTodayStr(),
+            elapsedSeconds: 0,
+            students: []
+        };
+
+        let isRunning = false;
+        let tickTimer = null;
+        let lastTickTimestamp = null;
+        let openPopoverId = null;
+        let detailTargetId = null;
+        let activeBannerId = null;
+
+        // 날짜 유틸리티
+        function getTodayStr() {
+            const d = new Date();
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        function formatHeaderDate(dateStr) {
+            const [y, m, d] = dateStr.split('-');
+            const days = ['일', '월', '화', '수', '목', '금', '토'];
+            const dateObj = new Date(Number(y), Number(m) - 1, Number(d));
+            return `${Number(m)}월 ${Number(d)}일 (${days[dateObj.getDay()]})`;
+        }
+
+        function formatMMSS(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const mm = String(Math.floor(s / 60)).padStart(2, '0');
+            const ss = String(s % 60).padStart(2, '0');
+            return `${mm}:${ss}`;
+        }
+
+        function formatReadableTime(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            if (m === 0 && r === 0) return '0분';
+            if (r === 0) return `${m}분`;
+            if (m === 0) return `${r}초`;
+            return `${m}분 ${r}초`;
+        }
+
+        // ============================================================================
+        // 실제 WAV 오디오 파일 생성 + HTML5 <audio> 기반 아이폰 '프레스토' 5초 반복 엔진
+        // ============================================================================
+        let prestoAudioEl = null;
+        let alarmAutoStopTimeout = null;
+        let isAlarmPlaying = false;
+
+        // 메모리에 아이폰 '프레스토(Presto)' 스타일 멜로디 WAV 파일 데이터를 직접 생성
+        function createPrestoWavUrl() {
+            const sampleRate = 22050;
+            const phraseDuration = 1.45; // 1회 프레이즈 길이(초)
+            const totalSamples = Math.floor(sampleRate * phraseDuration);
+            const buffer = new ArrayBuffer(44 + totalSamples * 2);
+            const view = new DataView(buffer);
+
+            const writeStr = (offset, str) => {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset + i, str.charCodeAt(i));
+                }
+            };
+
+            // WAV 헤더 작성
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + totalSamples * 2, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true); // PCM
+            view.setUint16(22, 1, true); // Mono
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeStr(36, 'data');
+            view.setUint32(40, totalSamples * 2, true);
+
+            // 프레스토 경쾌한 스타카토 아르페지오 음표 배열
+            const step = 0.11;
+            const notes = [
+                { freq: 523.25, t: 0 },      // C5
+                { freq: 659.25, t: 1 },      // E5
+                { freq: 783.99, t: 2 },      // G5
+                { freq: 1046.50, t: 3 },     // C6
+                { freq: 783.99, t: 4 },      // G5
+                { freq: 659.25, t: 5 },      // E5
+                { freq: 587.33, t: 6 },      // D5
+                { freq: 783.99, t: 7 },      // G5
+                { freq: 987.77, t: 8 },      // B5
+                { freq: 1174.66, t: 9 },     // D6
+                { freq: 1046.50, t: 10.2 }   // C6
+            ];
+
+            for (let i = 0; i < totalSamples; i++) {
+                const time = i / sampleRate;
+                let sample = 0;
+
+                for (let n = 0; n < notes.length; n++) {
+                    const noteStart = notes[n].t * step;
+                    const noteDur = notes[n].t >= 10 ? 0.28 : 0.13;
+                    const dt = time - noteStart;
+
+                    if (dt >= 0 && dt <= noteDur) {
+                        const attack = Math.min(1, dt / 0.01);
+                        const decay = Math.exp(-dt * (notes[n].t >= 10 ? 11 : 22));
+                        const env = attack * decay;
+                        const f = notes[n].freq;
+                        // 맑은 마림바/벨 음색 합성
+                        const wave = Math.sin(2 * Math.PI * f * dt) * 0.72 +
+                                     Math.sin(2 * Math.PI * (f * 2) * dt) * 0.22 +
+                                     Math.sin(2 * Math.PI * (f * 3) * dt) * 0.06;
+                        sample += wave * env * 0.55;
+                    }
+                }
+
+                sample = Math.max(-1, Math.min(1, sample));
+                view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+            }
+
+            const blob = new Blob([buffer], { type: 'audio/wav' });
+            return URL.createObjectURL(blob);
+        }
+
+        function initAudioElement() {
+            if (!prestoAudioEl) {
+                prestoAudioEl = new Audio(createPrestoWavUrl());
+                prestoAudioEl.loop = true;
+                prestoAudioEl.preload = 'auto';
+            }
+        }
+
+        // 사용자 첫 터치 시 오디오 잠금 해제 (타이머 시작 버튼 누를 때 호출)
+        function unlockAudio() {
+            initAudioElement();
+            try {
+                prestoAudioEl.muted = true;
+                const p = prestoAudioEl.play();
+                if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                        prestoAudioEl.pause();
+                        prestoAudioEl.currentTime = 0;
+                        prestoAudioEl.muted = false;
+                    }).catch(() => {
+                        prestoAudioEl.muted = false;
+                    });
+                }
+            } catch (e) {
+                prestoAudioEl.muted = false;
+            }
+        }
+
+        // 프레스토 알람을 5초 동안 반복 재생 (동시에 여러 명이 끝나도 하나로 1번만 재생)
+        function startPrestoAlarm5Sec() {
+            initAudioElement();
+            stopPrestoAlarm();
+
+            isAlarmPlaying = true;
+            updatePreviewButtonUI();
+
+            try {
+                prestoAudioEl.muted = false;
+                prestoAudioEl.currentTime = 0;
+                const playPromise = prestoAudioEl.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(err => console.warn('오디오 재생 대기:', err));
+                }
+            } catch (e) {
+                console.warn('오디오 재생 오류:', e);
+            }
+
+            // 모바일 진동 지원 시 함께 진동
+            if (navigator.vibrate) {
+                navigator.vibrate([300, 150, 300, 150, 300]);
+            }
+
+            // 정확히 5초 후 자동 정지
+            alarmAutoStopTimeout = setTimeout(() => {
+                stopPrestoAlarm();
+            }, 5000);
+        }
+
+        // 알람 즉시 정지
+        function stopPrestoAlarm() {
+            isAlarmPlaying = false;
+            if (alarmAutoStopTimeout) {
+                clearTimeout(alarmAutoStopTimeout);
+                alarmAutoStopTimeout = null;
+            }
+            if (prestoAudioEl) {
+                prestoAudioEl.pause();
+                prestoAudioEl.currentTime = 0;
+            }
+            updatePreviewButtonUI();
+        }
+
+        function togglePreviewAlarm() {
+            if (isAlarmPlaying) {
+                stopPrestoAlarm();
+            } else {
+                startPrestoAlarm5Sec();
+            }
+        }
+
+        function updatePreviewButtonUI() {
+            const label = document.getElementById('btnTestSoundLabel');
+            if (label) {
+                label.textContent = isAlarmPlaying ? '알람 끄기' : '알람 미리듣기';
+            }
+        }
+
+        // ============================================================================
+        // 즉시 완료 알림 배너 표시 (동시에 여러 학생이 끝나도 하나의 통합 배너로 표시)
+        // ============================================================================
+        function showCompletionBanner(studentNames, elapsedSec) {
+            const container = document.getElementById('alarmBannerContainer');
+
+            // 같은 시점에 이미 띄워진 배너가 있다면 제거하고 하나의 배너로 통합
+            container.innerHTML = '';
+
+            const bannerId = 'banner_' + Date.now();
+            activeBannerId = bannerId;
+
+            const safeNames = studentNames.map(n => escapeHtml(n)).join(', ');
+            const titleHtml = studentNames.length === 1
+                ? `<span class="text-amber-300">${safeNames}</span> 학생 시간 완료`
+                : `<span class="text-amber-300">${safeNames}</span> (${studentNames.length}명) 시간 완료`;
+
+            const banner = document.createElement('div');
+            banner.id = bannerId;
+            banner.className = 'animate-banner pointer-events-auto bg-ink text-white rounded-2xl p-4 sm:px-5 sm:py-4 shadow-2xl border border-neutral-700 flex items-center justify-between gap-3';
+            banner.innerHTML = `
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-neutral-300">남는 시간 종료 · 경과 ${formatMMSS(elapsedSec)}</div>
+                    <div class="text-base sm:text-lg font-bold tracking-tight mt-0.5 break-words">
+                        ${titleHtml}
+                    </div>
+                </div>
+                <button type="button" onclick="dismissBannerAndStopAlarm('${bannerId}')"
+                    class="h-10 px-4 rounded-xl bg-white text-ink hover:bg-neutral-200 active:scale-95 text-xs sm:text-sm font-bold shrink-0 transition">
+                    알람 끄기
+                </button>
+            `;
+
+            container.appendChild(banner);
+
+            // 12초 후 배너 자동 정리 (알람 소리는 5초 후 자동 종료됨)
+            setTimeout(() => {
+                const el = document.getElementById(bannerId);
+                if (el) el.remove();
+            }, 12000);
+        }
+
+        function dismissBannerAndStopAlarm(bannerId) {
+            stopPrestoAlarm();
+            const el = document.getElementById(bannerId);
+            if (el) el.remove();
+        }
+
+        // ============================================================================
+        // LocalStorage 저장 및 다음날 자동 2배 이월
+        // ============================================================================
+        function saveState() {
+            try {
+                state.lastDate = getTodayStr();
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.error('저장 실패:', e);
+            }
+        }
+
+        function loadState() {
+            const today = getTodayStr();
+            document.getElementById('todayDateText').textContent = formatHeaderDate(today);
+
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    state = {
+                        lastDate: parsed.lastDate || today,
+                        elapsedSeconds: Number(parsed.elapsedSeconds) || 0,
+                        students: Array.isArray(parsed.students) ? parsed.students : []
+                    };
+
+                    // 날짜가 변경되어 다음날이 된 경우: 미완료 학생 시간 자동 2배 이월
+                    if (state.lastDate !== today) {
+                        const hasRemaining = state.students.some(s => s.remainingSeconds > 0);
+                        if (hasRemaining) {
+                            executeRollover(false);
+                        } else {
+                            state.elapsedSeconds = 0;
+                            state.lastDate = today;
+                            saveState();
+                        }
+                    }
+                } else {
+                    saveState();
+                }
+            } catch (e) {
+                console.error('데이터 불러오기 실패:', e);
+            }
+        }
+
+        function executeRollover(isManual) {
+            pauseStopwatch();
+            let rolledCount = 0;
+
+            state.students = state.students.map(stu => {
+                if (stu.remainingSeconds > 0) {
+                    rolledCount++;
+                    return {
+                        ...stu,
+                        remainingSeconds: stu.remainingSeconds * 2,
+                        doubledPrevDay: true
+                    };
+                }
+                return stu;
+            });
+
+            state.elapsedSeconds = 0;
+            state.lastDate = getTodayStr();
+            saveState();
+            renderAll();
+
+            if (isManual) {
+                closeEndDayModal();
+            }
+
+            if (rolledCount > 0) {
+                const container = document.getElementById('alarmBannerContainer');
+                const notice = document.createElement('div');
+                notice.className = 'animate-banner pointer-events-auto bg-white text-ink rounded-2xl p-4 shadow-xl border border-line flex items-center justify-between gap-3';
+                notice.innerHTML = `
+                    <div class="text-xs sm:text-sm font-medium">
+                        전날 미완료 학생 <strong class="font-bold text-red-600">${rolledCount}명</strong>의 남는 시간이 2배로 이월되었습니다.
+                    </div>
+                    <button type="button" onclick="this.parentElement.remove()" class="px-3 py-1.5 rounded-lg bg-neutral-100 text-xs font-semibold">확인</button>
+                `;
+                container.appendChild(notice);
+                setTimeout(() => notice.remove(), 7000);
+            }
+        }
+
+        // ============================================================================
+        // 스톱워치 제어 및 타임스탬프 기반 정확한 초 차감
+        // ============================================================================
+        function processElapsedDelta(deltaSec) {
+            if (deltaSec <= 0) return;
+
+            state.elapsedSeconds += deltaSec;
+            let finishedNames = [];
+
+            state.students.forEach(stu => {
+                if (stu.remainingSeconds > 0) {
+                    stu.remainingSeconds = Math.max(0, stu.remainingSeconds - deltaSec);
+                    if (stu.remainingSeconds === 0) {
+                        finishedNames.push(stu.name);
+                    }
+                }
+            });
+
+            // 같은 시간에 1명이든 여러 명이든 완료되면 알람은 1번만 울리고 배너도 하나로 통합 표시
+            if (finishedNames.length > 0) {
+                startPrestoAlarm5Sec();
+                showCompletionBanner(finishedNames, state.elapsedSeconds);
+            }
+
+            saveState();
+            updateStopwatchUI();
+            renderStudents();
+        }
+
+        function startStopwatch() {
+            // 모바일 브라우저 오디오 정책 해제를 위해 사용자 클릭 시점에 오디오 잠금 해제
+            unlockAudio();
+
+            if (isRunning) return;
+            isRunning = true;
+            lastTickTimestamp = Date.now();
+            updateStopwatchUI();
+
+            tickTimer = setInterval(() => {
+                const now = Date.now();
+                const deltaSec = Math.floor((now - lastTickTimestamp) / 1000);
+                if (deltaSec >= 1) {
+                    lastTickTimestamp += deltaSec * 1000;
+                    processElapsedDelta(deltaSec);
+                }
+            }, 250);
+        }
+
+        function pauseStopwatch() {
+            isRunning = false;
+            lastTickTimestamp = null;
+            if (tickTimer) {
+                clearInterval(tickTimer);
+                tickTimer = null;
+            }
+            saveState();
+            updateStopwatchUI();
+        }
+
+        // 3초 뒤 동시 완료 알림 테스트용 함수
+        function runQuick3SecTest() {
+            unlockAudio();
+            if (state.students.length === 0) {
+                state.students.push(
+                    { id: 'test_1', name: '김민준', remainingSeconds: 3, doubledPrevDay: false },
+                    { id: 'test_2', name: '이서연', remainingSeconds: 3, doubledPrevDay: false }
+                );
+            } else {
+                state.students.forEach(s => {
+                    if (s.remainingSeconds === 0) s.remainingSeconds = 3;
+                });
+                if (!state.students.some(s => s.remainingSeconds > 0)) {
+                    state.students[0].remainingSeconds = 3;
+                }
+            }
+            saveState();
+            renderAll();
+            if (!isRunning) {
+                startStopwatch();
+            }
+        }
+
+        function confirmResetStopwatch() {
+            if (state.elapsedSeconds === 0 && !isRunning) return;
+            openConfirmModal(
+                '스톱워치를 정지할까요?',
+                '스톱워치 경과 시간이 00:00으로 초기화됩니다. 학생별 남은 시간은 현재 상태 그대로 유지됩니다.',
+                () => {
+                    pauseStopwatch();
+                    state.elapsedSeconds = 0;
+                    saveState();
+                    renderAll();
+                }
+            );
+        }
+
+        function updateStopwatchUI() {
+            const display = document.getElementById('stopwatchDisplay');
+            const btnStart = document.getElementById('btnStart');
+            const btnStartText = document.getElementById('btnStartText');
+            const btnPause = document.getElementById('btnPause');
+            const dot = document.getElementById('statusDot');
+            const label = document.getElementById('statusLabel');
+
+            display.textContent = formatMMSS(state.elapsedSeconds);
+
+            if (isRunning) {
+                btnStart.classList.add('hidden');
+                btnPause.classList.remove('hidden');
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-600 animate-pulse';
+                label.textContent = '진행 중';
+                label.className = 'text-xs font-semibold text-emerald-700';
+            } else {
+                btnStart.classList.remove('hidden');
+                btnPause.classList.add('hidden');
+                btnStartText.textContent = state.elapsedSeconds > 0 ? '계속 시작' : '타이머 시작';
+                dot.className = 'w-2 h-2 rounded-full bg-neutral-300';
+                label.textContent = state.elapsedSeconds > 0 ? '일시정지' : '대기 중';
+                label.className = 'text-xs font-medium text-subtle';
+            }
+        }
+
+        // ============================================================================
+        // 학생 추가 / 빠른 시간 추가(+1분, +5분, +10분) / 상세설정
+        // ============================================================================
+        function handleAddStudent(e) {
+            e.preventDefault();
+            const input = document.getElementById('studentNameInput');
+            const name = input.value.trim();
+            if (!name) return;
+
+            state.students.unshift({
+                id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                name: name,
+                remainingSeconds: 0,
+                doubledPrevDay: false
+            });
+
+            input.value = '';
+            saveState();
+            renderAll();
+        }
+
+        function toggleAddPopover(studentId, e) {
+            e.stopPropagation();
+            openPopoverId = (openPopoverId === studentId) ? null : studentId;
+            renderStudents();
+        }
+
+        document.addEventListener('click', () => {
+            if (openPopoverId !== null) {
+                openPopoverId = null;
+                renderStudents();
+            }
+        });
+
+        function addQuickMinutes(studentId, mins) {
+            const stu = state.students.find(s => s.id === studentId);
+            if (!stu) return;
+
+            stu.remainingSeconds += mins * 60;
+            openPopoverId = null;
+            saveState();
+            renderAll();
+        }
+
+        // 상세설정 모달 제어
+        function openDetailModal(studentId) {
+            const stu = state.students.find(s => s.id === studentId);
+            if (!stu) return;
+
+            detailTargetId = studentId;
+            document.getElementById('detailStudentName').textContent = stu.name;
+            document.getElementById('detailCurrentTime').textContent = formatReadableTime(stu.remainingSeconds);
+            document.getElementById('detailMinutesInput').value = 2;
+
+            const modal = document.getElementById('detailModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeDetailModal() {
+            detailTargetId = null;
+            const modal = document.getElementById('detailModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function setDetailInput(mins) {
+            document.getElementById('detailMinutesInput').value = mins;
+        }
+
+        function applyDetailTime(mode) {
+            const stu = state.students.find(s => s.id === detailTargetId);
+            if (!stu) return;
+
+            const val = parseInt(document.getElementById('detailMinutesInput').value, 10);
+            if (isNaN(val) || val < 0) return;
+
+            if (mode === 'add') {
+                stu.remainingSeconds += val * 60;
+            } else {
+                stu.remainingSeconds = val * 60;
+                if (val === 0) stu.doubledPrevDay = false;
+            }
+
+            closeDetailModal();
+            saveState();
+            renderAll();
+        }
+
+        function resetStudentFromModal() {
+            const stu = state.students.find(s => s.id === detailTargetId);
+            if (!stu) return;
+
+            stu.remainingSeconds = 0;
+            stu.doubledPrevDay = false;
+            closeDetailModal();
+            saveState();
+            renderAll();
+        }
+
+        function deleteStudentFromModal() {
+            if (!detailTargetId) return;
+            state.students = state.students.filter(s => s.id !== detailTargetId);
+            closeDetailModal();
+            saveState();
+            renderAll();
+        }
+
+        function clearCompletedStudents() {
+            state.students = state.students.filter(s => s.remainingSeconds > 0);
+            saveState();
+            renderAll();
+        }
+
+        // ============================================================================
+        // 모달 제어 (일과 마감 & 일반 확인)
+        // ============================================================================
+        function openEndDayModal() {
+            const remainingList = state.students.filter(s => s.remainingSeconds > 0);
+            const previewEl = document.getElementById('endDayListPreview');
+
+            if (remainingList.length === 0) {
+                previewEl.innerHTML = `<p class="text-subtle">현재 시간이 남아있는 학생이 없습니다.</p>`;
+            } else {
+                previewEl.innerHTML = remainingList.map(s => `
+                    <div class="flex items-center justify-between">
+                        <span class="font-semibold text-ink">${escapeHtml(s.name)}</span>
+                        <span class="text-subtle tabular-nums">${formatReadableTime(s.remainingSeconds)} → <strong class="text-red-600">${formatReadableTime(s.remainingSeconds * 2)}</strong></span>
+                    </div>
+                `).join('');
+            }
+
+            const modal = document.getElementById('endDayModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeEndDayModal() {
+            const modal = document.getElementById('endDayModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmMessage').textContent = message;
+
+            const oldBtn = document.getElementById('confirmOkBtn');
+            const newBtn = oldBtn.cloneNode(true);
+            oldBtn.parentNode.replaceChild(newBtn, oldBtn);
+            newBtn.addEventListener('click', () => {
+                closeConfirmModal();
+                onConfirm();
+            });
+
+            const modal = document.getElementById('confirmModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // ============================================================================
+        // 화면 렌더링
+        // ============================================================================
+        function renderAll() {
+            updateStopwatchUI();
+            renderStudents();
+        }
+
+        function renderStudents() {
+            const listEl = document.getElementById('studentList');
+            const emptyEl = document.getElementById('emptyState');
+            const summaryEl = document.getElementById('studentCountSummary');
+            const clearBtn = document.getElementById('btnClearDone');
+
+            const total = state.students.length;
+            const activeCount = state.students.filter(s => s.remainingSeconds > 0).length;
+            const doneCount = total - activeCount;
+
+            summaryEl.textContent = total > 0 ? `(남음 ${activeCount} / 전체 ${total})` : '';
+            clearBtn.classList.toggle('hidden', doneCount === 0);
+
+            if (total === 0) {
+                emptyEl.classList.remove('hidden');
+                listEl.classList.add('hidden');
+                listEl.innerHTML = '';
+                return;
+            }
+
+            emptyEl.classList.add('hidden');
+            listEl.classList.remove('hidden');
+
+            // 남은 시간이 있는 학생 우선 정렬
+            const sorted = [...state.students].sort((a, b) => {
+                if (a.remainingSeconds > 0 && b.remainingSeconds === 0) return -1;
+                if (a.remainingSeconds === 0 && b.remainingSeconds > 0) return 1;
+                return 0;
+            });
+
+            listEl.innerHTML = sorted.map(stu => {
+                const isDone = stu.remainingSeconds === 0;
+                const isPopoverOpen = openPopoverId === stu.id;
+
+                return `
+                <div class="relative flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5 sm:py-4 ${isDone ? 'bg-neutral-50/70' : 'bg-white'}">
+                    <!-- 좌측: 이름 및 상태 -->
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-base sm:text-lg font-bold truncate ${isDone ? 'text-neutral-400 line-through' : 'text-ink'}">
+                                ${escapeHtml(stu.name)}
+                            </span>
+                            ${stu.doubledPrevDay && !isDone ? `
+                                <span class="text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200/80 px-1.5 py-0.5 rounded">
+                                    전날 미완료 2배
+                                </span>
+                            ` : ''}
+                            ${isDone ? `
+                                <span class="text-[11px] font-medium text-neutral-500 bg-neutral-100 px-1.5 py-0.5 rounded">
+                                    완료
+                                </span>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <!-- 우측: 남은 시간 + '+' 버튼 + '상세' 버튼 -->
+                    <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                        <div class="text-right mr-0.5 sm:mr-1">
+                            <span class="text-lg sm:text-xl font-bold tabular-nums ${isDone ? 'text-neutral-300' : (isRunning ? 'text-amber-700' : 'text-ink')}">
+                                ${formatMMSS(stu.remainingSeconds)}
+                            </span>
+                        </div>
+
+                        <!-- + 버튼 및 1분/5분/10분 팝오버 -->
+                        <div class="relative">
+                            <button type="button" onclick="toggleAddPopover('${stu.id}', event)"
+                                aria-label="시간 추가"
+                                class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-ink hover:bg-neutral-800 active:scale-95 text-white font-bold text-lg flex items-center justify-center transition">
+                                +
+                            </button>
+
+                            ${isPopoverOpen ? `
+                            <div onclick="event.stopPropagation()"
+                                class="absolute right-0 mt-1.5 w-32 bg-white rounded-xl shadow-lg border border-line p-1 z-30 animate-banner">
+                                <button type="button" onclick="addQuickMinutes('${stu.id}', 1)"
+                                    class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-paper active:bg-neutral-200 text-sm font-semibold text-ink transition">
+                                    + 1분
+                                </button>
+                                <button type="button" onclick="addQuickMinutes('${stu.id}', 5)"
+                                    class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-paper active:bg-neutral-200 text-sm font-semibold text-ink transition">
+                                    + 5분
+                                </button>
+                                <button type="button" onclick="addQuickMinutes('${stu.id}', 10)"
+                                    class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-paper active:bg-neutral-200 text-sm font-semibold text-ink transition">
+                                    + 10분
+                                </button>
+                            </div>
+                            ` : ''}
+                        </div>
+
+                        <!-- 상세 버튼 -->
+                        <button type="button" onclick="openDetailModal('${stu.id}')"
+                            class="h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl bg-paper hover:bg-neutral-200 active:scale-95 border border-line text-xs sm:text-sm font-semibold text-ink transition">
+                            상세
+                        </button>
+                    </div>
+                </div>
+                `;
+            }).join('');
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            renderAll();
+        });
+    </script>
+</body>
+</html>
